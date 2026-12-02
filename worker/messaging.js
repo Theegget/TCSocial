@@ -2,7 +2,7 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const fail=(code,message,status)=>json({error:code,message},status);
 const now=()=>new Date().toISOString();
 const makeId=()=>crypto.randomUUID().replaceAll("-","");
-export async function auth(request,env){
+async function auth(request,env){
  const header=request.headers.get("authorization")||"",token=header.startsWith("Bearer ")?header.slice(7).trim():"";
  if(!token||token.length>4096)return {response:fail("not_authenticated","Sign in with your TC Account to continue.",401)};
  let identityResponse;

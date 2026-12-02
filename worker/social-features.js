@@ -1,5 +1,3 @@
-import { auth } from "./messaging.js";
-
 function respond(data, status = 200) {
   return Response.json(data, {
     status,
@@ -9,6 +7,20 @@ function respond(data, status = 200) {
 
 function fail(status, message) {
   return respond({ message }, status);
+}
+
+async function authenticate(request, env) {
+  const token = (request.headers.get("authorization") || "").match(/^Bearer ([A-Za-z0-9_-]{32,256})$/i)?.[1];
+  if (!token) return { response: fail(401, "Sign in with TC to continue.") };
+  if (!env.TC_SOCIAL_CLIENT_ID) return { response: fail(503, "Social sign-in is temporarily unavailable.") };
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  const hash = btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  const user = await env.TC.prepare(`SELECT u.id,u.username FROM oauth_tokens t JOIN users u ON u.id=t.user_id
+    WHERE t.token_hash=? AND t.client_id=? AND t.revoked_at IS NULL AND t.expires_at>?
+      AND u.status='active' AND coalesce(u.role,1)<>0 LIMIT 1`)
+    .bind(hash, env.TC_SOCIAL_CLIENT_ID, new Date().toISOString()).first();
+  return user ? { user: { id: String(user.id), username: user.username } } :
+    { response: fail(401, "Your Social sign-in has expired. Sign in again.") };
 }
 
 async function readBody(request) {
@@ -239,7 +251,7 @@ export async function handleSocialFeatures(request, env, url) {
   const path = tail ? tail.split("/") : [];
   try {
     const publicRead = feature === "communities" && request.method === "GET" && path.length < 2;
-    const identity = !request.headers.has("authorization") && publicRead ? {} : await auth(request, env);
+    const identity = !request.headers.has("authorization") && publicRead ? {} : await authenticate(request, env);
     if (identity.response) return identity.response;
     if (feature === "drafts") return await drafts(request, env.TC, identity.user, path);
     return await communities(request, env.TC, identity.user, path, url);
