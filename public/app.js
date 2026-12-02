@@ -416,6 +416,7 @@ document.addEventListener("submit",async event=>{
  if(!content&&!files.length){errorBox.textContent="Write something or attach a file.";return}
  button.disabled=true;button.textContent="Posting…";errorBox.textContent="";
  try{
+  const draftKey=postDraftKey(),draftText=form.elements.content.value;
   const body=new FormData();body.set("content",content);body.set("identity_id",form.elements.identity_id.value||"");for(const file of files)body.append("attachments",file);
   const response=await fetch("/api/posts",{method:"POST",headers:{accept:"application/json",authorization:"Bearer "+localStorage.getItem("tc_social_access_token")},credentials:"same-origin",body});
   const data=await response.json().catch(()=>({}));
@@ -423,6 +424,7 @@ document.addEventListener("submit",async event=>{
    const messages={unauthorized:"Your TC sign-in has expired. Please sign in again.",empty_post:"Write something or attach a file.",post_too_long:"Posts must be 2,000 characters or fewer.",identity_forbidden:"You do not have permission to post as that page.",invalid_identity:"Choose a valid posting identity.",social_account_required:"Your TC account needs an active Theegget's Social profile before posting.",too_many_attachments:"Attach up to 4 files per post.",file_too_large:"Each attachment must be 8 MB or smaller.",attachments_too_large:"All attachments together must be 20 MB or smaller.",unsupported_file:"That file type is not supported."};
    throw new Error(messages[data.error]||data.message||"Your post could not be published. Please try again.");
   }
+  clearPublishedPostDraft(draftKey,draftText);
   showToast("Post published.");
   await loadHome();
  }catch(error){errorBox.textContent=error.message;button.disabled=false;button.textContent="Post"}
@@ -455,3 +457,49 @@ document.addEventListener("change",event=>{if(event.target.name==="profile_pictu
 document.addEventListener("keydown",event=>{if(event.key==="Escape"){document.querySelector("#auth-modal").hidden=true;closeProfileEditor()}});
 async function sendPresenceHeartbeat(){const token=localStorage.getItem("tc_social_access_token");if(!token)return;try{await fetch("/api/presence/heartbeat",{method:"POST",headers:{authorization:"Bearer "+token,accept:"application/json"},credentials:"same-origin"})}catch{}}sendPresenceHeartbeat();setInterval(sendPresenceHeartbeat,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendPresenceHeartbeat()});if(location.pathname==="/u2"){beginSignIn(2)}else if(location.pathname==="/u1"||location.pathname==="/u0"){beginSignIn(0)}else if(location.pathname==="/auth/callback"){completeSignIn().catch(error=>{history.replaceState({},"","/");showAuthError(error.message)})}
 else if(location.pathname==="/verify"){restoreSignIn();loadVerificationPage()}else{let decodedPath=location.pathname;try{decodedPath=decodeURIComponent(decodedPath)}catch{}const match=decodedPath.match(/^\/@([^/]+)\/?$/);if(match){const recommendations=document.querySelector("#recommendations");if(recommendations)recommendations.hidden=true;restoreSignIn();loadProfile(match[1])}else if(decodedPath==="/search"||decodedPath==="/explore"){const query=new URLSearchParams(location.search).get("q")||"";location.replace("/?q="+encodeURIComponent(query))}else{restoreSignIn();const query=new URLSearchParams(location.search).get("q")||"";if(query){pageTitle.textContent="Search results";const aside=document.querySelector("#recommendations");if(aside)aside.hidden=true;feed.innerHTML='<div id="search-results"></div>';runProfileSearch(query)}else loadHome()}}
+
+function postDraftKey() {
+  try {
+    if (!localStorage.getItem("tc_social_access_token")) return null;
+    const user = JSON.parse(localStorage.getItem("tc_social_user") || "null");
+    return user?.sub ? "tc_social_post_draft:" + user.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+document.addEventListener("click", event => {
+  if (!event.target.closest("#compose-toggle")) return;
+  const form = document.querySelector("#post-composer");
+  const key = postDraftKey();
+  if (!form || form.hidden || !key) return;
+  const field = form.elements.content;
+  if (field.value) return;
+  try {
+    field.value = (localStorage.getItem(key) || "").slice(0, 2000);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  } catch {
+    // The composer still works when browser storage is unavailable.
+  }
+});
+
+document.addEventListener("input", event => {
+  if (event.target.id !== "post-content" || event.target.form?.id !== "post-composer") return;
+  const key = postDraftKey();
+  if (!key) return;
+  try {
+    if (event.target.value) localStorage.setItem(key, event.target.value);
+    else localStorage.removeItem(key);
+  } catch {
+    // Keep the current composer text when browser storage is unavailable.
+  }
+});
+
+function clearPublishedPostDraft(key, publishedText) {
+  if (!key) return;
+  try {
+    if (localStorage.getItem(key) === publishedText) localStorage.removeItem(key);
+  } catch {
+    // Publishing succeeded even if browser storage is unavailable.
+  }
+}
