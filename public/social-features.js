@@ -25,9 +25,9 @@
       headers: {
         accept: "application/json",
         ...(token ? { authorization: "Bearer " + token } : {}),
-        ...(data === undefined ? {} : { "content-type": "application/json" })
+        ...(data === undefined || data instanceof FormData ? {} : { "content-type": "application/json" })
       },
-      body: data === undefined ? undefined : JSON.stringify(data)
+      body: data === undefined || data instanceof FormData ? data : JSON.stringify(data)
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || "The action could not be completed.");
@@ -52,25 +52,57 @@
     if (output) output.textContent = message;
   }
 
-  function draftEditor(draft = {}) {
+  function draftEditor(draft, identities) {
     const browserDraft = draft.id ? "" : localStorage.getItem(postDraftKey()) || "";
-    return '<form data-feature-form="draft" data-id="' + esc(draft.id || "") + '"><label>Draft text<textarea name="content" maxlength="2000" required>' +
-      esc(draft.content ?? browserDraft) + '</textarea></label><button type="submit">' + (draft.id ? "Save changes" : "Save draft") +
-      '</button>' + (draft.id ? action("New draft", "new-draft") : "") + '</form>';
+    const selected = String(draft.author_page_id ?? "");
+    const choices = identities.map(identity => '<option value="' + esc(identity.id) + '"' +
+      (String(identity.id) === selected ? " selected" : "") + '>' + esc(identity.display_name || identity.username) + '</option>');
+    if (selected && !identities.some(identity => String(identity.id) === selected)) {
+      choices.push('<option value="' + esc(selected) + '" selected>Current page</option>');
+    }
+    const files = draft.files || [];
+    const attachmentEditor = draft.id ? '<div class="feature-list">' + files.map(file => '<article>' + esc(file.name) +
+      '<div class="feature-actions">' + action("Download", "download-draft-file", file.id) +
+      action("Remove", "remove-draft-file", file.id) + '</div></article>').join("") + '</div>' +
+      (files.length < 4 ? '<form data-feature-form="draft-file" data-id="' + esc(draft.id) +
+        '"><label>Attachment<input name="file" type="file" required></label><button type="submit">Attach file</button></form>' : "") : '';
+    return '<form data-feature-form="draft" data-id="' + esc(draft.id || "") + '"><label>Post as<select name="author_page_id">' +
+      choices.join("") + '</select></label><label>Draft text<textarea name="content" maxlength="2000">' + esc(draft.content ?? browserDraft) +
+      '</textarea></label><button type="submit">' + (draft.id ? "Save changes" : "Save draft") + '</button>' +
+      (draft.id ? action("New draft", "new-draft") : "") + '</form>' + attachmentEditor;
   }
 
-  async function showDrafts(editId) {
+  async function showDrafts(editId, unsaved) {
     if (!signedIn()) {
       header("Drafts", '<p>' + signIn() + ' to manage saved drafts.</p>');
       return;
     }
-    const { drafts } = await request(draftPath);
+    const [{ drafts }, { identities }] = await Promise.all([
+      request(draftPath),
+      request("/api/identities").catch(() => ({ identities: [{ id: "", display_name: "Personal profile" }] }))
+    ]);
     const draft = drafts.find(item => item.id === editId);
-    header("Drafts", draftEditor(draft) + (drafts.length ? '<div class="feature-list">' + drafts.map(item =>
-      '<article><p class="feature-post">' + esc(item.content) + '</p><small>Saved ' + esc(time(item.updated_at)) + '</small><div class="feature-actions">' +
-      action("Edit", "edit-draft", item.id) + action("Publish", "publish-draft", item.id) + action("Delete", "delete-draft", item.id) +
-      '</div></article>').join("") + '</div>' : '<p>No saved drafts yet.</p>'));
+    header("Drafts", draftEditor(draft ? { ...draft, ...unsaved } : {}, identities) + (drafts.length ? '<div class="feature-list">' + drafts.map(item =>
+      '<article><p class="feature-post">' + esc(item.content || "Untitled draft") + '</p><small>Saved ' + esc(time(item.updated_at)) +
+      (item.files.length ? " · " + item.files.length + (item.files.length === 1 ? " attachment" : " attachments") : "") +
+      '</small><div class="feature-actions">' + action("Edit", "edit-draft", item.id) + action("Publish", "publish-draft", item.id) +
+      action("Delete", "delete-draft", item.id) + '</div></article>').join("") + '</div>' : '<p>No saved drafts yet.</p>'));
     if (draft) main.querySelector('[name="content"]').focus();
+  }
+
+  async function downloadDraftFile(draftId, fileId) {
+    const token = localStorage.getItem("tc_social_access_token");
+    const response = await fetch(draftPath + "/" + draftId + "/files/" + fileId, {
+      headers: { authorization: "Bearer " + token }, cache: "no-store", credentials: "same-origin"
+    });
+    if (!response.ok) throw new Error("Attachment could not be downloaded.");
+    const link = document.createElement("a");
+    const downloadUrl = URL.createObjectURL(await response.blob());
+    const fileName = response.headers.get("content-disposition")?.split("UTF-8''")[1];
+    link.href = downloadUrl;
+    link.download = fileName ? decodeURIComponent(fileName) : "attachment";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
   }
 
   function settingsForm(community) {
@@ -149,7 +181,13 @@
     status("");
     try {
       const fields = Object.fromEntries(new FormData(form));
-      if (type === "draft") {
+      if (type === "draft-file") {
+        const id = form.dataset.id;
+        const unsaved = Object.fromEntries(new FormData(main.querySelector('[data-feature-form="draft"]')));
+        await request(draftPath + "/" + id + "/files", "POST", new FormData(form));
+        await showDrafts(id, unsaved);
+        status("Attachment saved.");
+      } else if (type === "draft") {
         const id = form.dataset.id;
         const { draft } = await request(id ? draftPath + "/" + id : draftPath, id ? "PUT" : "POST", fields);
         if (!id) clearPublishedPostDraft(postDraftKey(), form.elements.content.value);
@@ -194,6 +232,17 @@
         await request(draftPath + "/" + value, "DELETE");
         await showDrafts();
         status("Draft deleted.");
+      } else if (type === "download-draft-file" || type === "remove-draft-file") {
+        const editor = main.querySelector('[data-feature-form="draft"]');
+        const id = editor.dataset.id;
+        if (type === "download-draft-file") {
+          await downloadDraftFile(id, value);
+        } else {
+          const unsaved = Object.fromEntries(new FormData(editor));
+          await request(draftPath + "/" + id + "/files/" + value, "DELETE");
+          await showDrafts(id, unsaved);
+          status("Attachment removed.");
+        }
       } else if (type === "join" || type === "leave") {
         await request(communityPath + "/membership", type === "join" ? "POST" : "DELETE");
         await showCommunity();

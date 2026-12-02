@@ -36,54 +36,147 @@ function textField(value, max) {
   return typeof value === "string" && value.length <= max ? value.trim() : null;
 }
 
-async function drafts(request, db, user, path) {
-  const [id, action, extra] = path;
+const maxFileSize = 8 * 1024 * 1024;
+const maxTotalSize = 20 * 1024 * 1024;
+const allowedMime = new Set([
+  "image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm",
+  "video/quicktime", "application/pdf", "text/plain", "text/csv", "application/zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+]);
+
+async function removeDraftFile(storage, key) {
+  try {
+    await storage.delete(key);
+  } catch (error) {
+    console.error("Social draft file cleanup failed", error?.message || error);
+  }
+}
+
+async function draftFiles(request, env, user, draftId, fileId) {
+  const db = env.TC;
+  if (fileId && !/^[0-9a-f-]{36}$/.test(fileId)) return fail(404, "Attachment not found.");
+  if (fileId && request.method === "GET") {
+    const file = await db.prepare(`SELECT f.storage_key,f.mime_type,f.file_name
+      FROM social_saved_draft_files f JOIN social_saved_drafts d ON d.id=f.draft_id
+      WHERE f.id=? AND d.id=? AND d.user_id=?`).bind(fileId, draftId, user.id).first();
+    if (!file) return fail(404, "Attachment not found.");
+    const contents = await env.POST_MEDIA.get(file.storage_key, { type: "stream" });
+    if (!contents) return fail(404, "Attachment is temporarily unavailable.");
+    return new Response(contents, { headers: {
+      "content-type": file.mime_type,
+      "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.file_name).replaceAll("'", "%27"),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff"
+    } });
+  }
+  if (fileId && request.method === "DELETE") {
+    const result = await db.prepare(`DELETE FROM social_saved_draft_files
+      WHERE id=? AND draft_id IN (SELECT id FROM social_saved_drafts WHERE id=? AND user_id=?)
+      RETURNING storage_key`).bind(fileId, draftId, user.id).first();
+    if (!result) return fail(404, "Attachment not found.");
+    await removeDraftFile(env.POST_MEDIA, result.storage_key);
+    return respond({ ok: true });
+  }
+  if (!fileId && request.method === "POST") {
+    if (Number(request.headers.get("content-length")) > maxFileSize + 65536) return fail(413, "Each attachment must be 8 MB or smaller.");
+    const owned = await db.prepare("SELECT id FROM social_saved_drafts WHERE id=? AND user_id=?").bind(draftId, user.id).first();
+    if (!owned) return fail(404, "Draft not found.");
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!file || typeof file.arrayBuffer !== "function" || !file.size) return fail(400, "Choose an attachment.");
+    if (file.size > maxFileSize) return fail(413, "Each attachment must be 8 MB or smaller.");
+    const mime = file.type.toLowerCase();
+    if (!allowedMime.has(mime)) return fail(415, "This attachment type is unsupported.");
+    const mediaKind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "file";
+    const fileId = crypto.randomUUID();
+    const key = "drafts/" + draftId + "/" + fileId;
+    const fileName = file.name.replace(/[\x00-\x1f\x7f\\/]/g, "_").slice(0, 180) || "attachment";
+    await env.POST_MEDIA.put(key, await file.arrayBuffer(), { metadata: { contentType: mime, fileName, kind: mediaKind } });
+    try {
+      const result = await db.prepare(`INSERT INTO social_saved_draft_files (id,draft_id,storage_key,file_name,mime_type,media_kind,file_size,created_at)
+        SELECT ?,d.id,?,?,?,?,?,? FROM social_saved_drafts d WHERE d.id=? AND d.user_id=?
+        AND (SELECT count(*) FROM social_saved_draft_files WHERE draft_id=d.id) < 4
+        AND (SELECT coalesce(sum(file_size),0) FROM social_saved_draft_files WHERE draft_id=d.id) + ? <= ?`)
+        .bind(fileId,key,fileName,mime,mediaKind,file.size,new Date().toISOString(),draftId,user.id,file.size,maxTotalSize).run();
+      if (result.meta.changes) return respond({ id: fileId, name: fileName }, 201);
+    } catch (error) {
+      await removeDraftFile(env.POST_MEDIA, key);
+      throw error;
+    }
+    await removeDraftFile(env.POST_MEDIA, key);
+    return fail(409, "The draft changed or its attachment limit was reached. Attach up to four files totaling 20 MB.");
+  }
+  return fail(405, "Method unavailable.");
+}
+
+async function drafts(request, env, user, path) {
+  const db = env.TC;
+  const [id, action, fileId, extra] = path;
   const method = request.method;
   if (extra || (id && !/^[0-9a-f-]{36}$/.test(id))) return fail(404, "Draft not found.");
+  if (id && action === "files") return draftFiles(request, env, user, id, fileId);
+  if (fileId) return fail(404, "Draft not found.");
   if (!id && method === "GET") {
-    const rows = await db.prepare(
-      "SELECT id, content, updated_at FROM social_saved_drafts WHERE user_id=? ORDER BY updated_at DESC"
-    ).bind(user.id).all();
-    return respond({ drafts: rows.results });
+    const rows = await db.prepare(`SELECT d.id,trim(d.content) AS content,d.updated_at,d.author_page_id,
+      coalesce((SELECT json_group_array(json_object('id',f.id,'name',f.file_name))
+        FROM social_saved_draft_files f WHERE f.draft_id=d.id),'[]') AS files
+      FROM social_saved_drafts d WHERE d.user_id=? ORDER BY d.updated_at DESC`).bind(user.id).all();
+    return respond({ drafts: rows.results.map(draft => ({ ...draft, files: JSON.parse(draft.files) })) });
   }
   if (id && action === "publish" && method === "POST") {
     const now = new Date().toISOString();
-    // A D1 batch is a single transaction. Concurrent requests can publish this ID only once.
-    const [post] = await db.batch([
-      db.prepare(`INSERT INTO social_posts (user_id, content, created_at, updated_at)
-        SELECT user_id, content, ?, ? FROM social_saved_drafts WHERE id=? AND user_id=?`)
-        .bind(now, now, id, user.id),
-      db.prepare("DELETE FROM social_saved_drafts WHERE id=? AND user_id=?").bind(id, user.id)
+    // The queue trigger publishes text and media together; the receipt is read and removed in the same D1 transaction.
+    const [created, receipt] = await db.batch([
+      db.prepare(`INSERT INTO social_draft_publish_queue (draft_id,user_id,published_at)
+        SELECT d.id,d.user_id,? FROM social_saved_drafts d WHERE d.id=? AND d.user_id=?
+          AND (trim(d.content)!='' OR EXISTS(SELECT 1 FROM social_saved_draft_files WHERE draft_id=d.id))
+          AND (d.author_page_id IS NULL OR EXISTS (SELECT 1 FROM social_pages p JOIN social_page_managers m ON m.page_id=p.id
+            WHERE p.id=d.author_page_id AND m.user_id=d.user_id AND p.status='active'))`).bind(now,id,user.id),
+      db.prepare("SELECT post_id FROM social_draft_publish_queue WHERE draft_id=? AND user_id=?").bind(id,user.id),
+      db.prepare("DELETE FROM social_draft_publish_queue WHERE draft_id=? AND user_id=?").bind(id,user.id)
     ]);
-    return post.meta.changes === 1
-      ? respond({ post_id: post.meta.last_row_id }, 201)
-      : fail(404, "Draft not found.");
+    if (created.meta.changes === 1) return respond({ post_id: receipt.results[0].post_id }, 201);
+    const owned = await db.prepare("SELECT id FROM social_saved_drafts WHERE id=? AND user_id=?").bind(id,user.id).first();
+    return owned ? fail(409, "Add text or an attachment and choose a posting identity you can use.") : fail(404, "Draft not found.");
   }
   if (action) return fail(404, "Draft not found.");
   if (id && method === "DELETE") {
-    const result = await db.prepare("DELETE FROM social_saved_drafts WHERE id=? AND user_id=?")
-      .bind(id, user.id).run();
+    const [files, result] = await db.batch([
+      db.prepare(`DELETE FROM social_saved_draft_files WHERE draft_id IN
+        (SELECT id FROM social_saved_drafts WHERE id=? AND user_id=?) RETURNING storage_key`).bind(id,user.id),
+      db.prepare("DELETE FROM social_saved_drafts WHERE id=? AND user_id=?").bind(id,user.id)
+    ]);
+    await Promise.all(files.results.map(file => removeDraftFile(env.POST_MEDIA, file.storage_key)));
     return result.meta.changes === 1 ? respond({ ok: true }) : fail(404, "Draft not found.");
   }
   if ((!id && method === "POST") || (id && method === "PUT")) {
     const body = await readBody(request);
     const content = textField(body?.content, 2000);
-    if (!content) return fail(400, "Enter up to 2,000 characters to save a draft.");
+    const author = body?.author_page_id;
+    const authorId = author ? Number(author) : null;
+    if (content === null) return fail(400, "Draft text must be 2,000 characters or fewer.");
+    if (authorId !== null && (!Number.isSafeInteger(authorId) || authorId < 1)) return fail(400, "Choose a valid posting identity.");
+    if (authorId !== null) {
+      const manager = await db.prepare(`SELECT p.id FROM social_pages p JOIN social_page_managers m ON m.page_id=p.id
+        WHERE p.id=? AND m.user_id=? AND p.status='active'`).bind(authorId,user.id).first();
+      if (!manager) return fail(403, "You do not have permission to publish as that page.");
+    }
     const updatedAt = new Date().toISOString();
+    const draftId = id || crypto.randomUUID();
     if (id) {
       const result = await db.prepare(
-        "UPDATE social_saved_drafts SET content=?, updated_at=? WHERE id=? AND user_id=?"
-      ).bind(content, updatedAt, id, user.id).run();
+        "UPDATE social_saved_drafts SET content=?, author_page_id=?, updated_at=? WHERE id=? AND user_id=?"
+      ).bind(content || " ",authorId,updatedAt,id,user.id).run();
       if (!result.meta.changes) return fail(404, "Draft not found.");
     } else {
-      const draftId = crypto.randomUUID();
-      const result = await db.prepare(`INSERT INTO social_saved_drafts (id,user_id,content,updated_at)
-        SELECT ?,?,?,? WHERE (SELECT count(*) FROM social_saved_drafts WHERE user_id=?) < 100`)
-        .bind(draftId, user.id, content, updatedAt, user.id).run();
+      const result = await db.prepare(`INSERT INTO social_saved_drafts (id,user_id,content,author_page_id,updated_at)
+        SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM social_saved_drafts WHERE user_id=?) < 100`)
+        .bind(draftId,user.id,content || " ",authorId,updatedAt,user.id).run();
       if (!result.meta.changes) return fail(409, "Delete an existing draft before saving another.");
-      return respond({ draft: { id: draftId, content, updated_at: updatedAt } }, 201);
     }
-    return respond({ draft: { id, content, updated_at: updatedAt } });
+    return respond({ draft: { id: draftId, content, updated_at: updatedAt, author_page_id: authorId } }, id ? 200 : 201);
   }
   return fail(405, "Method unavailable.");
 }
@@ -253,7 +346,7 @@ export async function handleSocialFeatures(request, env, url) {
     const publicRead = feature === "communities" && request.method === "GET" && path.length < 2;
     const identity = !request.headers.has("authorization") && publicRead ? {} : await authenticate(request, env);
     if (identity.response) return identity.response;
-    if (feature === "drafts") return await drafts(request, env.TC, identity.user, path);
+    if (feature === "drafts") return await drafts(request, env, identity.user, path);
     return await communities(request, env.TC, identity.user, path, url);
   } catch (error) {
     if (error instanceof SyntaxError) return fail(400, "Enter valid JSON.");
