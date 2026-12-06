@@ -491,7 +491,7 @@ export default {
                   const identity=await identityResponse.json();
                   canVerify=Number(identity.sub)===1;
                   const manager=await env.TC.prepare("SELECT role FROM social_page_managers WHERE page_id=? AND user_id=?").bind(page.id,Number(identity.sub)).first();
-                  canManage=Number(identity.sub)===1||Boolean(manager&&["owner","admin"].includes(manager.role));canUnclaim=Boolean(manager?.role==="owner"&&page.id!==1);canClaim=!manager;
+                  canManage=Number(identity.sub)===1||Boolean(manager&&["owner","admin"].includes(manager.role));canUnclaim=Boolean(manager?.role==="owner"&&page.id!==1);canClaim=!manager&&!await env.TC.prepare("SELECT 1 AS claimed FROM social_page_managers WHERE page_id=? AND role='owner' LIMIT 1").bind(page.id).first();
                 }
               }catch{}
             }
