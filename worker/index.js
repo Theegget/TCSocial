@@ -21,7 +21,7 @@ export default {
       const authorization=request.headers.get("authorization")||"",match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -76,7 +76,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id,username,display_name,profile_picture,verified,verification_type,is_tc_staff FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -91,7 +91,7 @@ export default {
       if(!match)return json({error:"unauthorized"},401);
       const storedKeys=[];
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const username=String(identity.preferred_username||"").trim();
@@ -149,7 +149,7 @@ export default {
           const auth=(request.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i);
           let viewerId=null;
           if(auth){
-            const check=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+auth[1],accept:"application/json"}});
+            const check=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+auth[1],accept:"application/json"}});
             if(check.ok){const info=await check.json();viewerId=Number(info.sub)||null}
           }
           if(viewerId!==Number(media.user_id)){
@@ -174,7 +174,7 @@ export default {
         const authorization=request.headers.get("authorization")||"";
         const match=authorization.match(/^Bearer\s+(.+)$/i);
         if(!match){if(request.method==="GET")return json({following:false});return json({error:"unauthorized"},401)}
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -208,7 +208,7 @@ export default {
           let reacted=false;
           const auth=request.headers.get("authorization")||"",tokenMatch=auth.match(/^Bearer\s+(.+)$/i);
           if(tokenMatch){
-            const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
+            const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
             if(identityResponse.ok){
               const identity=await identityResponse.json();
               const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active'").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -219,7 +219,7 @@ export default {
         }
         const auth=request.headers.get("authorization")||"",tokenMatch=auth.match(/^Bearer\s+(.+)$/i);
         if(!tokenMatch)return json({error:"unauthorized"},401);
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active'").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -246,7 +246,7 @@ export default {
     if(url.pathname==="/api/verification-requests"&&(request.method==="GET"||request.method==="POST")){
       const auth=request.headers.get("authorization")||"",token=auth.match(/^Bearer\s+(.+)$/i);if(!token)return json({error:"unauthorized"},401);
       try{
-        const ir=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);
+        const ir=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);
         const identity=await ir.json(),user=await env.TC.prepare("SELECT id,username,verified FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active'").bind(Number(identity.sub),String(identity.preferred_username||"")).first();if(!user)return json({error:"social_account_required"},403);
         if(request.method==="GET"){
           if(url.searchParams.get("review")==="1"){if(user.id!==1)return json({error:"forbidden"},403);const rows=await env.TC.prepare("SELECT r.id,r.verification_type,r.explanation,r.file_name,r.created_at,u.username FROM social_verification_requests r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 100").all();return json({requests:rows.results||[]})}
@@ -265,17 +265,17 @@ export default {
     }
     if(/^\/api\/verification-requests\/\d+\/proof$/.test(url.pathname)&&request.method==="GET"){
       const auth=request.headers.get("authorization")||"",token=auth.match(/^Bearer\s+(.+)$/i);if(!token)return json({error:"unauthorized"},401);
-      try{const ir=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);const identity=await ir.json();if(Number(identity.sub)!==1)return json({error:"forbidden"},403);const id=Number(url.pathname.split("/")[3]),row=await env.TC.prepare("SELECT file_name,mime_type,proof_data FROM social_verification_requests WHERE id=?").bind(id).first();if(!row)return notFound();const bytes=Uint8Array.from(atob(row.proof_data),c=>c.charCodeAt(0));return new Response(bytes,{headers:{"content-type":row.mime_type,"content-disposition":'inline; filename="'+row.file_name.replace(/["\\\\]/g,"_")+'"',"cache-control":"no-store","x-content-type-options":"nosniff"}})}catch(error){console.error("TC Social proof read failed",String(error?.message||error));return json({error:"internal_error"},500)}
+      try{const ir=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);const identity=await ir.json();if(Number(identity.sub)!==1)return json({error:"forbidden"},403);const id=Number(url.pathname.split("/")[3]),row=await env.TC.prepare("SELECT file_name,mime_type,proof_data FROM social_verification_requests WHERE id=?").bind(id).first();if(!row)return notFound();const bytes=Uint8Array.from(atob(row.proof_data),c=>c.charCodeAt(0));return new Response(bytes,{headers:{"content-type":row.mime_type,"content-disposition":'inline; filename="'+row.file_name.replace(/["\\\\]/g,"_")+'"',"cache-control":"no-store","x-content-type-options":"nosniff"}})}catch(error){console.error("TC Social proof read failed",String(error?.message||error));return json({error:"internal_error"},500)}
     }
     if(/^\/api\/verification-requests\/\d+$/.test(url.pathname)&&request.method==="PATCH"){
       const auth=request.headers.get("authorization")||"",token=auth.match(/^Bearer\s+(.+)$/i);if(!token)return json({error:"unauthorized"},401);
-      try{const ir=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);const identity=await ir.json();if(Number(identity.sub)!==1)return json({error:"forbidden"},403);const body=await request.json().catch(()=>null);if(!body||!["approved","rejected"].includes(body.status))return json({error:"invalid_status"},400);const id=Number(url.pathname.split("/").pop()),item=await env.TC.prepare("SELECT user_id,verification_type,status FROM social_verification_requests WHERE id=?").bind(id).first();if(!item||item.status!=="pending")return json({error:"request_not_pending"},404);if(body.status==="approved")await env.TC.prepare("UPDATE users SET verified=1,verification_type=? WHERE id=?").bind("account",item.user_id).run();await env.TC.prepare("UPDATE social_verification_requests SET status=?,reviewed_at=? WHERE id=?").bind(body.status,new Date().toISOString(),id).run();return json({updated:true,status:body.status})}catch(error){console.error("TC Social verification review failed",String(error?.message||error));return json({error:"internal_error"},500)}
+      try{const ir=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+token[1],accept:"application/json"}});if(!ir.ok)return json({error:"unauthorized"},401);const identity=await ir.json();if(Number(identity.sub)!==1)return json({error:"forbidden"},403);const body=await request.json().catch(()=>null);if(!body||!["approved","rejected"].includes(body.status))return json({error:"invalid_status"},400);const id=Number(url.pathname.split("/").pop()),item=await env.TC.prepare("SELECT user_id,verification_type,status FROM social_verification_requests WHERE id=?").bind(id).first();if(!item||item.status!=="pending")return json({error:"request_not_pending"},404);if(body.status==="approved")await env.TC.prepare("UPDATE users SET verified=1,verification_type=? WHERE id=?").bind("account",item.user_id).run();await env.TC.prepare("UPDATE social_verification_requests SET status=?,reviewed_at=? WHERE id=?").bind(body.status,new Date().toISOString(),id).run();return json({updated:true,status:body.status})}catch(error){console.error("TC Social verification review failed",String(error?.message||error));return json({error:"internal_error"},500)}
     }
     if(url.pathname==="/api/verification"&&request.method==="POST"){
       const authorization=request.headers.get("authorization")||"",match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         if(Number(identity.sub)!==1)return json({error:"forbidden"},403);
@@ -294,7 +294,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status=?").bind(Number(identity.sub),String(identity.preferred_username||""),"active").first();
@@ -332,7 +332,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active'").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -362,7 +362,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const userId=Number(identity.sub);
@@ -416,7 +416,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({error:"unauthorized"},401);
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const signedInUsername=String(identity.preferred_username||"").trim();
@@ -486,7 +486,7 @@ export default {
             const tokenMatch=auth.match(/^Bearer\s+(.+)$/i);
             if(tokenMatch){
               try{
-                const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
+                const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});
                 if(identityResponse.ok){
                   const identity=await identityResponse.json();
                   canVerify=Number(identity.sub)===1;
@@ -504,7 +504,7 @@ export default {
           return notFound();
         }
         try{
-          const accountStatusResponse=await fetch("https://accounts.theegget.com/api/public/account-status/"+user.id,{cf:{cacheTtl:0}});
+          const accountStatusResponse=await fetch("https://accounts.theegget.net/api/public/account-status/"+user.id,{cf:{cacheTtl:0}});
           if(accountStatusResponse.ok){
             const accountStatus=await accountStatusResponse.json();
             if(accountStatus.is_banned){user.status="banned";user.ban_reason=String(accountStatus.ban_reason||"").slice(0,240)}
@@ -514,7 +514,7 @@ export default {
           let canView=false;
           const authorization=request.headers.get("authorization")||"",viewerToken=authorization.match(/^Bearer\s+(.+)$/i);
           if(viewerToken){
-            const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+viewerToken[1],accept:"application/json"}});
+            const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+viewerToken[1],accept:"application/json"}});
             if(identityResponse.ok){
               const identity=await identityResponse.json();
               const viewer=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -524,7 +524,7 @@ export default {
           }
           if(!canView)return json({error:"private_profile",message:"This profile is private."},403);
         }
-        if(parts.length===3){let canVerify=false,canEdit=false;const auth=request.headers.get("authorization")||"",tokenMatch=auth.match(/^Bearer\s+(.+)$/i);if(tokenMatch){const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});if(identityResponse.ok){const identity=await identityResponse.json();canVerify=Number(identity.sub)===1;canEdit=canVerify||Number(identity.sub)===user.id;}}const followers=await env.TC.prepare("SELECT COUNT(*) AS count FROM social_follows WHERE followed_id=?").bind(user.id).first();return json({profile:{...safeUser(user),is_page:false,can_verify:canVerify,can_edit:canEdit,follower_count:Number(followers?.count||0)}});}
+        if(parts.length===3){let canVerify=false,canEdit=false;const auth=request.headers.get("authorization")||"",tokenMatch=auth.match(/^Bearer\s+(.+)$/i);if(tokenMatch){const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+tokenMatch[1],accept:"application/json"}});if(identityResponse.ok){const identity=await identityResponse.json();canVerify=Number(identity.sub)===1;canEdit=canVerify||Number(identity.sub)===user.id;}}const followers=await env.TC.prepare("SELECT COUNT(*) AS count FROM social_follows WHERE followed_id=?").bind(user.id).first();return json({profile:{...safeUser(user),is_page:false,can_verify:canVerify,can_edit:canEdit,follower_count:Number(followers?.count||0)}});}
         if(parts.length===4&&parts[3]==="posts"){
           const result=await env.TC.prepare("SELECT p.id,p.content,p.media_url,p.created_at,COALESCE((SELECT json_group_array(json_object('id',m.id,'url','/api/media/'||m.id,'file_name',m.file_name,'mime_type',m.mime_type,'media_kind',m.media_kind,'file_size',m.file_size)) FROM social_post_media m WHERE m.post_id=p.id),'[]') AS attachments,u.username,u.display_name,u.profile_picture,u.verified,u.verification_type,u.is_tc_staff,u.role,(SELECT COUNT(*) FROM social_reactions r WHERE r.post_id=p.id) AS reaction_count,(SELECT COUNT(*) FROM social_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comment_count FROM social_posts p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.author_page_id IS NULL AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 30").bind(user.id).all();
           return json({posts:publicPosts(result.results)});
@@ -537,7 +537,7 @@ export default {
       const match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({posts:[]});
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({error:"unauthorized"},401);
         const identity=await identityResponse.json();
         const user=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
@@ -561,7 +561,7 @@ export default {
       const authorization=request.headers.get("authorization")||"",match=authorization.match(/^Bearer\s+(.+)$/i);
       if(!match)return json({recommendations:[]});
       try{
-        const identityResponse=await fetch("https://accounts.theegget.com/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
+        const identityResponse=await fetch("https://accounts.theegget.net/oauth/userinfo",{headers:{authorization:"Bearer "+match[1],accept:"application/json"}});
         if(!identityResponse.ok)return json({recommendations:[]});
         const identity=await identityResponse.json();
         const viewer=await env.TC.prepare("SELECT id FROM users WHERE id=? AND username=? COLLATE NOCASE AND status='active' LIMIT 1").bind(Number(identity.sub),String(identity.preferred_username||"")).first();
