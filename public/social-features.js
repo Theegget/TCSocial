@@ -44,7 +44,7 @@
 
   function header(title, body) {
     heading.textContent = title;
-    main.innerHTML = '<section class="profile-card social-feature"><div class="feature-links"><a href="/">Home</a><a href="/communities">Communities</a><a href="/drafts">Drafts</a></div><div id="feature-content">' + body + '</div><p id="feature-status" role="status"></p></section>';
+    main.innerHTML = '<section class="profile-card social-feature"><div class="feature-links"><a href="/">Home</a></div><div id="feature-content">' + body + '</div><p id="feature-status" role="status"></p></section>';
   }
 
   function status(message) {
