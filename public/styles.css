@@ -407,3 +407,8 @@ h1, h2, h3, .brand, .profile-name { font-family: Arial, sans-serif; letter-spaci
 .post-action, .editor-save, .publish-post, .compose-toggle, .error-home, .profile-social-links a { background: black; color: white; border: 1px solid white; border-radius: 0; }
 .post-action:hover, .editor-save:hover, .publish-post:hover, .compose-toggle:hover, .error-home:hover { background: gray; }
 .post-action.is-active { background: white; color: black; }
+
+/* Follow buttons on desktop and mobile */
+.profile-name-row [data-follow], .profile-actions [data-follow], .profile-identity > [data-follow], .profile-mobile-actions > [data-follow], .profile-top > [data-follow] { background: black; color: white; border: 1px solid white; border-radius: 0; padding: 10px; }
+.profile-name-row [data-follow]:hover, .profile-actions [data-follow]:hover, .profile-identity > [data-follow]:hover, .profile-mobile-actions > [data-follow]:hover, .profile-top > [data-follow]:hover { background: gray; border-color: white; }
+.global-search input::placeholder { color: #bbb; }
