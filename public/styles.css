@@ -389,3 +389,9 @@ h1,h2,h3,p{margin-top:0}
 
 .profile-name-row .profile-name:has(>.verified-mark){margin-right:25px}
 .profile-name-row .profile-name:has(>.verified-mark+.verified-mark){margin-right:44px}
+
+/* Simple TC style */
+:root { font-family: Arial, sans-serif; }
+html, body, .topbar { background: black; color: white; }
+button, .sign-in, .modal-sign-in, .feature-links a, .feature-actions a, .social-feature button { background: black; color: white; border: 1px solid white; border-radius: 0; padding: 10px; text-decoration: none; transition: none; }
+button:hover:not(:disabled), .sign-in:hover, .modal-sign-in:hover, .feature-links a:hover, .feature-actions a:hover, .social-feature button:hover { background: gray; color: white; }
