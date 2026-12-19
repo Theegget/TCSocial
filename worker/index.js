@@ -1,5 +1,4 @@
 import { handleSocialFeatures } from "./social-features.js";
-import { handleMessagingRequest } from "./messaging.js";
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const notFound=()=>json({error:"not_found"},404);
 const publicPicture=(value,username)=>String(value||"").startsWith("upload:")?"/api/avatar/"+encodeURIComponent(username):value;
@@ -11,11 +10,10 @@ const mediaSelect="COALESCE((SELECT json_group_array(json_object('id',m.id,'url'
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    if(url.pathname==="/messages"||url.pathname==="/messages/")return env.ASSETS.fetch(new Request(new URL("/messages.html",request.url),request));
+    if(/^\/messages(?:\/|\.html|\.js|$)/.test(url.pathname))return new Response(null,{status:404});
+    if(/^\/api\/(?:messages|conversations|keys)(?:\/|$)/.test(url.pathname)||url.pathname==="/api/directory")return notFound();
     const featuresResponse=await handleSocialFeatures(request,env,url);
     if(featuresResponse)return featuresResponse;
-    const messagingResponse=await handleMessagingRequest(request,env,url);
-    if(messagingResponse)return messagingResponse;
     if(url.pathname==="/api/health"&&request.method==="GET")return json({ok:true,service:"Theegget's Social"});
     if(url.pathname==="/api/presence/heartbeat"&&request.method==="POST"){
       const authorization=request.headers.get("authorization")||"",match=authorization.match(/^Bearer\s+(.+)$/i);
