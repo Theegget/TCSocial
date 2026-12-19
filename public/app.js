@@ -60,7 +60,21 @@ async function requireSignIn(){
  document.querySelector("#auth-modal").hidden=false;
  return false;
 }
-async function restoreSignIn(){const token=localStorage.getItem("tc_social_access_token");if(!token)return;try{const authSlot=Number(localStorage.getItem("tc_social_account_slot")||0);const response=await fetch("https://accounts.theegget.net/oauth/userinfo"+(authSlot>=2?"/u"+authSlot:""),{headers:{authorization:"Bearer "+token,accept:"application/json"}});if(!response.ok)throw new Error("expired");const user=await response.json();localStorage.setItem("tc_social_user",JSON.stringify(user));updateSignInState(user)}catch{localStorage.removeItem("tc_social_access_token");localStorage.removeItem("tc_social_user");updateSignInState(null)}}
+async function restoreSignIn(){
+ const token=localStorage.getItem("tc_social_access_token");
+ if(!token){await updateSignInState(null);return;}
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+ try{
+  const authSlot=Number(localStorage.getItem("tc_social_account_slot")||0);
+  const response=await fetch("https://accounts.theegget.net/oauth/userinfo"+(authSlot>=2?"/u"+authSlot:""),{headers:{authorization:"Bearer "+token,accept:"application/json"},signal:controller.signal});
+  if(response.status===401||response.status===403){localStorage.removeItem("tc_social_access_token");localStorage.removeItem("tc_social_user");await updateSignInState(null);return;}
+  if(!response.ok)throw new Error("Authentication unavailable");
+  const user=await response.json();
+  if(!user?.sub||!user?.preferred_username)throw new Error("Invalid account response");
+  localStorage.setItem("tc_social_user",JSON.stringify(user));
+  await updateSignInState(user);
+ }finally{clearTimeout(timeout)}
+}
 function showToast(message){const toast=document.querySelector("#toast");if(!toast)return;toast.textContent=message;toast.classList.add("show");setTimeout(()=>toast.classList.remove("show"),2600)}
 function showAuthError(message){const modal=document.querySelector("#auth-modal");modal.hidden=false;const description=modal.querySelector("p");if(description)description.textContent=message}
 async function completeSignIn(){const params=new URLSearchParams(location.search),code=params.get("code"),state=params.get("state"),expected=sessionStorage.getItem("tc_social_oauth_state"),verifier=sessionStorage.getItem("tc_social_oauth_verifier"),authSlot=Number(sessionStorage.getItem("tc_social_oauth_slot")||0),slotSuffix=authSlot>=2?"/u"+authSlot:"";if(params.has("error"))throw new Error(params.get("error")==="access_denied"?"You cancelled Theegget's Social sign-in.":"TC Accounts could not authorize this sign-in.");if(!code||!state||!expected||state!==expected||!verifier)throw new Error("The sign-in response could not be verified. Please try again.");const config=await api("/api/auth/config");if(!config.client_id)throw new Error("Theegget's Social's OAuth client ID has not been configured yet.");const response=await fetch("https://accounts.theegget.net/oauth/token"+slotSuffix,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:new URLSearchParams({grant_type:"authorization_code",code,client_id:config.client_id,redirect_uri:OAUTH_REDIRECT_URI,code_verifier:verifier})});const data=await response.json().catch(()=>({}));if(!response.ok||!data.access_token)throw new Error(data.error_description||data.error||"TC Accounts could not complete sign-in.");localStorage.setItem("tc_social_access_token",data.access_token);localStorage.setItem("tc_social_account_slot",String(authSlot));const userResponse=await fetch("https://accounts.theegget.net/oauth/userinfo"+slotSuffix,{headers:{authorization:"Bearer "+data.access_token,accept:"application/json"}});const user=await userResponse.json().catch(()=>({}));if(!userResponse.ok||!user.sub)throw new Error("TC Accounts issued a token but could not confirm the account identity.");localStorage.setItem("tc_social_user",JSON.stringify(user));updateSignInState(user);sessionStorage.removeItem("tc_social_oauth_slot");sessionStorage.removeItem("tc_social_oauth_state");sessionStorage.removeItem("tc_social_oauth_verifier");const returnTo=sessionStorage.getItem("tc_social_oauth_return")||"/";sessionStorage.removeItem("tc_social_oauth_return");location.replace(returnTo)}
@@ -452,8 +466,25 @@ document.addEventListener("input",event=>{if(event.target.id==="post-content"){c
 document.addEventListener("submit",async event=>{if(event.target.id==="profile-editor-form"){event.preventDefault();if(await requireSignIn())saveProfileEditor(event.target)}});
 document.addEventListener("change",event=>{if(event.target.name==="profile_picture_file"){const form=event.target.form;if(form)form.dataset.removePhoto="false";const file=event.target.files?.[0];if(file){const preview=document.querySelector("#profile-photo-preview");if(preview)preview.textContent=file.name}}});
 document.addEventListener("keydown",event=>{if(event.key==="Escape"){document.querySelector("#auth-modal").hidden=true;closeProfileEditor()}});
-async function sendPresenceHeartbeat(){const token=localStorage.getItem("tc_social_access_token");if(!token)return;try{await fetch("/api/presence/heartbeat",{method:"POST",headers:{authorization:"Bearer "+token,accept:"application/json"},credentials:"same-origin"})}catch{}}sendPresenceHeartbeat();setInterval(sendPresenceHeartbeat,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendPresenceHeartbeat()});if(location.pathname==="/u2"){beginSignIn(2)}else if(location.pathname==="/u1"||location.pathname==="/u0"){beginSignIn(0)}else if(location.pathname==="/auth/callback"){completeSignIn().catch(error=>{history.replaceState({},"","/");showAuthError(error.message)})}
-else if(/^\/(?:drafts|communities)(?:\/[a-z0-9-]+)?\/?$/.test(location.pathname)){restoreSignIn()}else if(location.pathname==="/verify"){restoreSignIn();loadVerificationPage()}else{let decodedPath=location.pathname;try{decodedPath=decodeURIComponent(decodedPath)}catch{}const match=decodedPath.match(/^\/@([^/]+)\/?$/);if(match){const recommendations=document.querySelector("#recommendations");if(recommendations)recommendations.hidden=true;restoreSignIn();loadProfile(match[1])}else if(decodedPath==="/search"||decodedPath==="/explore"){const query=new URLSearchParams(location.search).get("q")||"";location.replace("/?q="+encodeURIComponent(query))}else{restoreSignIn();const query=new URLSearchParams(location.search).get("q")||"";if(query){pageTitle.textContent="Search results";const aside=document.querySelector("#recommendations");if(aside)aside.hidden=true;feed.innerHTML='<div id="search-results"></div>';runProfileSearch(query)}else loadHome()}}
+async function sendPresenceHeartbeat(){const token=localStorage.getItem("tc_social_access_token");if(!token)return;try{await fetch("/api/presence/heartbeat",{method:"POST",headers:{authorization:"Bearer "+token,accept:"application/json"},credentials:"same-origin"})}catch{}}
+async function initializeSocial(){
+ try{
+  if(location.pathname==="/u2"){await beginSignIn(2);return;}
+  if(location.pathname==="/u1"||location.pathname==="/u0"){await beginSignIn(0);return;}
+  if(location.pathname==="/auth/callback"){await completeSignIn();return;}
+  await restoreSignIn();
+  sendPresenceHeartbeat();setInterval(sendPresenceHeartbeat,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendPresenceHeartbeat()});
+  if(false){}
+  else if(/^\/(?:drafts|communities)(?:\/[a-z0-9-]+)?\/?$/.test(location.pathname)){}else if(location.pathname==="/verify"){loadVerificationPage()}else{let decodedPath=location.pathname;try{decodedPath=decodeURIComponent(decodedPath)}catch{}const match=decodedPath.match(/^\/@([^/]+)\/?$/);if(match){const recommendations=document.querySelector("#recommendations");if(recommendations)recommendations.hidden=true;loadProfile(match[1])}else if(decodedPath==="/search"||decodedPath==="/explore"){const query=new URLSearchParams(location.search).get("q")||"";location.replace("/?q="+encodeURIComponent(query))}else{const query=new URLSearchParams(location.search).get("q")||"";if(query){pageTitle.textContent="Search results";const aside=document.querySelector("#recommendations");if(aside)aside.hidden=true;feed.innerHTML='<div id="search-results"></div>';runProfileSearch(query)}else loadHome()}}
+  document.documentElement.removeAttribute("data-auth-pending");
+ }catch(error){
+  if(location.pathname==="/auth/callback")history.replaceState({},"","/");
+  const notice=document.createElement("div");notice.setAttribute("role","alert");notice.style.cssText="position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#090909;color:white;padding:24px;z-index:99999";
+  notice.textContent="Unable to verify your TC session. ";
+  const retry=document.createElement("button");retry.textContent="Retry";retry.onclick=()=>location.reload();notice.append(retry);document.body.append(notice);
+ }
+}
+window.socialAuthReady=initializeSocial();
 
 function postDraftKey() {
   try {
