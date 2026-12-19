@@ -31,7 +31,7 @@
     </section>
     <aside id="recommendations" class="recommendations-column" aria-label="Recommended profiles"></aside>
   </main>
-  <nav class="mobile-bottom-nav" aria-label="Page navigation"><a href="/" aria-label="Home" data-mobile-home><i data-lucide="house"></i></a></nav>
+
   <div id="auth-modal" class="modal" hidden>
     <div class="modal-backdrop" data-close-auth></div>
     <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
@@ -44,6 +44,6 @@
     </section>
   </div>
   <div id="toast" class="toast" role="status"></div>
-<script>window.addEventListener("load",()=>{window.lucide?.createIcons();const mobileHome=document.querySelector("[data-mobile-home]");if(location.pathname==="/")mobileHome?.classList.add("active")});if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}))}</script>
+<script>window.addEventListener("load",()=>{window.lucide?.createIcons();});if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}))}</script>
 </body>
 </html>
